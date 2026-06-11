@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}MovieQA{% endblock %} — 电影智能问答</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {% block extra_head %}{% endblock %}
+</head>
+<body>
+  <nav>
+    <a href="/" class="nav-brand"><span class="icon">🎬</span> MovieQA</a>
+    <div class="nav-links">
+      <a href="/" {% if request.endpoint == 'index' %}class="active"{% endif %}>首页</a>
+      <a href="/chat" {% if request.endpoint == 'chat' %}class="active"{% endif %}>自由问答</a>
+      <a href="/quiz" {% if request.endpoint == 'quiz' %}class="active"{% endif %}>测验模式</a>
+      <a href="/setup" {% if request.endpoint == 'setup' %}class="active"{% endif %}>⚙ 设置</a>
+    </div>
+    <div class="nav-spacer"></div>
+    <span class="index-badge idle" id="nav-index-badge" title="向量索引状态">索引: 检查中…</span>
+  </nav>
+
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+
+  <script>
+    // Poll index status and update nav badge
+    async function updateIndexBadge() {
+      try {
+        const r = await fetch('/api/index/status');
+        const data = await r.json();
+        const badge = document.getElementById('nav-index-badge');
+        if (!badge) return;
+        badge.className = 'index-badge ' + (data.status || 'idle');
+        const labels = { ready: '索引: 就绪', building: `索引: 构建中 ${data.total > 0 ? Math.round(data.progress/data.total*100)+'%' : ''}`, error: '索引: 错误', idle: '索引: 未构建' };
+        badge.textContent = labels[data.status] || '索引: ' + data.status;
+        // Keep polling while building
+        if (data.status === 'building') setTimeout(updateIndexBadge, 2000);
+      } catch (_) {}
+    }
+    updateIndexBadge();
+    setInterval(updateIndexBadge, 30000);
+  </script>
+  {% block extra_scripts %}{% endblock %}
+</body>
+</html>

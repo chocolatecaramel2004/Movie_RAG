@@ -1,0 +1,296 @@
+{% extends "base.html" %}
+{% block title %}测验模式{% endblock %}
+
+{% block content %}
+<div class="quiz-container" id="quiz-app">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h2 style="font-size:1.3rem; font-weight:700;">🧠 电影知识测验</h2>
+      <p class="text-muted" style="font-size:.88rem; margin-top:.2rem;">
+        从 MovieQA 数据集随机抽题，支持自答或 AI 代答，并与正确答案比对。
+      </p>
+    </div>
+    <div class="flex gap-1" style="align-items:center;">
+      <span id="score-display" class="text-muted" style="font-size:.88rem;">答题: 0 | 正确: 0</span>
+      <button class="btn btn-secondary btn-sm" onclick="nextQuestion()" id="next-btn">下一题 →</button>
+    </div>
+  </div>
+
+  <!-- Loading state -->
+  <div id="quiz-loading" class="card" style="text-align:center; padding:2.5rem; display:none;">
+    <div style="display:flex; justify-content:center; margin-bottom:.75rem;">
+      <div class="spinner" style="border-top-color:var(--primary);"></div>
+    </div>
+    <span class="text-muted">加载题目中…</span>
+  </div>
+
+  <!-- Error state -->
+  <div id="quiz-error" class="alert alert-error" style="display:none;"></div>
+
+  <!-- Question card -->
+  <div id="question-card" class="quiz-question-card" style="display:none;">
+    <div class="quiz-movie-label" id="q-movie"></div>
+    <div class="quiz-question-text" id="q-text"></div>
+    <div class="quiz-choices" id="q-choices"></div>
+  </div>
+
+  <!-- Action buttons -->
+  <div class="quiz-actions" id="quiz-actions" style="display:none;">
+    <button class="btn btn-primary" id="btn-ai-answer" onclick="askAI()">
+      🤖 让 AI 回答
+    </button>
+    <button class="btn btn-secondary" id="btn-reveal" onclick="revealAnswer()" style="display:none;">
+      ✅ 揭示正确答案
+    </button>
+    <button class="btn btn-secondary btn-sm" onclick="nextQuestion()">
+      跳过 →
+    </button>
+  </div>
+
+  <!-- Result card -->
+  <div id="result-card" class="quiz-result-card" style="display:none;">
+    <strong style="font-size:1rem;">📊 本题结果</strong>
+    <div class="result-row mt-1">
+      <div class="result-item">
+        <span class="label">正确答案</span>
+        <span class="value correct-val" id="res-correct">—</span>
+      </div>
+      <div class="result-item">
+        <span class="label">AI 选择</span>
+        <span class="value ai-val" id="res-ai">—</span>
+      </div>
+      <div class="result-item" id="res-user-wrap">
+        <span class="label">你的选择</span>
+        <span class="value user-val" id="res-user">—</span>
+      </div>
+    </div>
+    <details style="margin-top:.75rem;">
+      <summary style="cursor:pointer; font-size:.88rem; color:var(--primary); font-weight:600;">
+        🤖 AI 解释
+      </summary>
+      <div class="explanation-box" id="res-explanation"></div>
+    </details>
+    <details id="res-sources-wrap" style="margin-top:.75rem; display:none;">
+      <summary style="cursor:pointer; font-size:.88rem; color:var(--text-muted); font-weight:600;">
+        📄 参考来源
+      </summary>
+      <div id="res-sources" style="display:flex; flex-direction:column; gap:.4rem; margin-top:.5rem;"></div>
+    </details>
+    <button class="btn btn-primary mt-2" onclick="nextQuestion()">下一题 →</button>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  // ── State ──────────────────────────────────────────────
+  let currentQuestion = null;
+  let userSelectedIndex = null;
+  let answered = false;
+  let totalAnswered = 0;
+  let totalCorrect  = 0;
+
+  const LETTERS = ['A','B','C','D','E'];
+
+  // ── Boot ──────────────────────────────────────────────
+  nextQuestion();
+
+  // ── Helpers ───────────────────────────────────────────
+  function show(id)  { document.getElementById(id).style.display = ''; }
+  function hide(id)  { document.getElementById(id).style.display = 'none'; }
+  function get(id)   { return document.getElementById(id); }
+  function escapeHtml(t) {
+    return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  function updateScore() {
+    get('score-display').textContent = `答题: ${totalAnswered} | 正确: ${totalCorrect}`;
+  }
+
+  // ── Load question ─────────────────────────────────────
+  async function nextQuestion() {
+    // Reset state
+    currentQuestion = null;
+    userSelectedIndex = null;
+    answered = false;
+
+    hide('quiz-error');
+    hide('question-card');
+    hide('quiz-actions');
+    hide('result-card');
+    show('quiz-loading');
+
+    get('btn-reveal').style.display = 'none';
+    get('btn-ai-answer').disabled = false;
+    get('btn-ai-answer').innerHTML = '🤖 让 AI 回答';
+    get('next-btn').textContent = '下一题 →';
+
+    try {
+      const r = await fetch('/api/quiz/question');
+      const data = await r.json();
+      hide('quiz-loading');
+
+      if (data.error) {
+        get('quiz-error').textContent = data.error;
+        show('quiz-error');
+        return;
+      }
+
+      currentQuestion = data;
+      renderQuestion(data);
+    } catch (err) {
+      hide('quiz-loading');
+      get('quiz-error').textContent = '加载题目失败，请检查网络连接。';
+      show('quiz-error');
+    }
+  }
+
+  function renderQuestion(q) {
+    get('q-movie').textContent = '🎬 ' + q.movie_name;
+    get('q-text').textContent  = q.question;
+
+    const choicesEl = get('q-choices');
+    choicesEl.innerHTML = '';
+    q.answers.forEach((ans, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'quiz-choice';
+      btn.innerHTML = `<span class="choice-label">${LETTERS[i]}</span> ${escapeHtml(ans)}`;
+      btn.onclick = () => selectChoice(i);
+      choicesEl.appendChild(btn);
+    });
+
+    show('question-card');
+    show('quiz-actions');
+  }
+
+  // ── User selects a choice ─────────────────────────────
+  function selectChoice(index) {
+    if (answered) return;
+    userSelectedIndex = index;
+
+    const choices = document.querySelectorAll('.quiz-choice');
+    choices.forEach((c, i) => c.classList.toggle('selected', i === index));
+
+    // Show reveal button
+    get('btn-reveal').style.display = '';
+  }
+
+  // ── Reveal answer (without AI) ────────────────────────
+  function revealAnswer() {
+    if (!currentQuestion) return;
+    answered = true;
+    totalAnswered++;
+
+    const correct = currentQuestion.correct_index; // not exposed by API!
+    // We don't know correct_index yet — call answer endpoint to get it
+    showResult({ correct_index: null, ai_chosen_index: null, ai_explanation: null, sources: [] }, true);
+    // Actually fetch to get correct answer
+    fetchAnswerResult(null);
+  }
+
+  // ── AI answers ────────────────────────────────────────
+  async function askAI() {
+    if (!currentQuestion) return;
+    answered = true;
+    totalAnswered++;
+
+    const btn = get('btn-ai-answer');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> AI 思考中…';
+    get('btn-reveal').style.display = 'none';
+
+    await fetchAnswerResult(userSelectedIndex);
+
+    btn.innerHTML = '🤖 让 AI 回答';
+    btn.disabled = false;
+  }
+
+  async function fetchAnswerResult(uIdx) {
+    try {
+      const r = await fetch('/api/quiz/answer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ qid: currentQuestion.qid, user_index: uIdx }),
+      });
+      const data = await r.json();
+      if (data.error) {
+        get('quiz-error').textContent = data.error;
+        show('quiz-error');
+        return;
+      }
+      showResult(data, false);
+    } catch (err) {
+      get('quiz-error').textContent = 'AI 回答失败，请重试。';
+      show('quiz-error');
+    }
+  }
+
+  // ── Render result ─────────────────────────────────────
+  function showResult(data, revealOnly) {
+    const correct = data.correct_index;
+    const aiIdx   = data.ai_chosen_index;
+    const choices = currentQuestion.answers;
+
+    // Colour the choice buttons
+    const btns = document.querySelectorAll('.quiz-choice');
+    btns.forEach((btn, i) => {
+      btn.disabled = true;
+      btn.classList.remove('selected','correct','wrong','ai-chosen');
+      if (correct !== null && i === correct)     btn.classList.add('correct');
+      if (aiIdx   !== null && i === aiIdx)        btn.classList.add('ai-chosen');
+      if (userSelectedIndex !== null && i === userSelectedIndex && i !== correct) btn.classList.add('wrong');
+    });
+
+    // Score tracking (only count when we have correct answer)
+    if (correct !== null && userSelectedIndex !== null && userSelectedIndex === correct) {
+      totalCorrect++;
+    }
+    updateScore();
+
+    // Populate result card
+    if (correct !== null) {
+      get('res-correct').textContent = `${LETTERS[correct]}. ${choices[correct]}`;
+    } else {
+      get('res-correct').textContent = '—';
+    }
+    if (aiIdx !== null) {
+      const aiCorrect = aiIdx === correct;
+      get('res-ai').textContent = `${LETTERS[aiIdx]}. ${choices[aiIdx]} ${aiCorrect ? '✅' : '❌'}`;
+    } else {
+      get('res-ai').textContent = '（未询问 AI）';
+    }
+    if (userSelectedIndex !== null) {
+      const userCorrect = userSelectedIndex === correct;
+      get('res-user').textContent = `${LETTERS[userSelectedIndex]}. ${choices[userSelectedIndex]} ${correct !== null ? (userCorrect ? '✅' : '❌') : ''}`;
+      show('res-user-wrap');
+    } else {
+      hide('res-user-wrap');
+    }
+
+    get('res-explanation').innerHTML = data.ai_explanation
+      ? escapeHtml(data.ai_explanation).replace(/\n/g,'<br>')
+      : '（未询问 AI）';
+
+    // Sources
+    if (data.sources && data.sources.length > 0) {
+      const src = data.sources.map((s, i) =>
+        `<div class="source-item">
+          <strong>[${i+1}] ${escapeHtml(s.movie_name || '—')}</strong>
+          <span style="font-size:.78rem;">${escapeHtml(s.text.length > 120 ? s.text.slice(0,120)+'…' : s.text)}</span>
+          <span class="source-score" style="font-size:.75rem; color:var(--text-muted);">相似度: ${s.score}</span>
+        </div>`
+      ).join('');
+      get('res-sources').innerHTML = src;
+      show('res-sources-wrap');
+    } else {
+      hide('res-sources-wrap');
+    }
+
+    hide('quiz-actions');
+    show('result-card');
+  }
+</script>
+{% endblock %}

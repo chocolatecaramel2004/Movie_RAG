@@ -1,0 +1,9 @@
+# cache
+__pycache__/
+
+# vector
+vector_store/
+
+# environment
+.env
+venv/

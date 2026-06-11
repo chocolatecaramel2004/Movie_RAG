@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}首页{% endblock %}
+
+{% block content %}
+<div class="home-hero">
+  <h1>🎬 <span>MovieQA</span> 电影智能问答</h1>
+  <p>基于检索增强生成（RAG）+ OpenAI，探索海量电影知识</p>
+</div>
+
+<div class="stats-bar" id="stats-bar">
+  <div class="stat-item">
+    <span class="stat-val" id="stat-docs">—</span>
+    <span class="stat-lbl">知识文档</span>
+  </div>
+  <div class="stat-item">
+    <span class="stat-val">gpt-4o-mini</span>
+    <span class="stat-lbl">语言模型</span>
+  </div>
+  <div class="stat-item">
+    <span class="stat-val">text-embedding-3-small</span>
+    <span class="stat-lbl">向量模型</span>
+  </div>
+  <div class="stat-item">
+    <span class="stat-val">Top-5 语义检索</span>
+    <span class="stat-lbl">检索策略</span>
+  </div>
+</div>
+
+<div class="card-grid">
+  <a href="/chat" class="mode-card">
+    <div class="mode-icon">💬</div>
+    <h2>自由问答</h2>
+    <p>输入任意电影相关问题，AI 通过 RAG 检索知识库后作出回答，并展示参考来源。</p>
+    <span class="btn btn-primary" style="margin-top:.5rem;">开始聊天 →</span>
+  </a>
+  <a href="/quiz" class="mode-card">
+    <div class="mode-icon">🧠</div>
+    <h2>测验模式</h2>
+    <p>从 MovieQA 数据集随机抽取多选题，你可以自己作答，也可以让 AI 通过 RAG 作答并与正确答案比对。</p>
+    <span class="btn btn-accent" style="margin-top:.5rem;">开始测验 →</span>
+  </a>
+</div>
+
+<div class="card mt-2" style="font-size:.88rem; color:var(--text-muted);">
+  <strong style="color:var(--text);">📚 数据来源</strong> — MovieQA 数据集包含与电影相关的多选题及电影元数据，
+  涵盖类型、年代等信息。知识库已通过 OpenAI text-embedding-3-small 向量化并缓存至本地，
+  检索采用余弦相似度匹配，生成模型为 gpt-4o-mini。
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  fetch('/api/index/status').then(r => r.json()).then(d => {
+    document.getElementById('stat-docs').textContent =
+      d.total > 0 ? d.total.toLocaleString() : (d.is_built ? '已缓存' : '未构建');
+  }).catch(() => {});
+</script>
+{% endblock %}

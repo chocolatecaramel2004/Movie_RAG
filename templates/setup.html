@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block title %}设置{% endblock %}
+
+{% block content %}
+<div class="setup-container">
+  <div class="setup-title">⚙ 配置 OpenAI API Key</div>
+  <p class="setup-subtitle">
+    首次使用需要提供 OpenAI 的 API Key，密钥将保存在本地 <code>.env</code> 文件中。
+    本应用使用 <strong>gpt-4o-mini</strong> 作为语言模型，<strong>text-embedding-3-small</strong> 进行语义向量检索。
+  </p>
+
+  <div class="steps">
+    <div class="step">
+      <div class="step-num">1</div>
+      <div>访问 <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com/api-keys</a> 注册并创建 API Key</div>
+    </div>
+    <div class="step">
+      <div class="step-num">2</div>
+      <div>将 API Key（格式：<code>sk-…</code>）粘贴到下方并点击保存</div>
+    </div>
+    <div class="step">
+      <div class="step-num">3</div>
+      <div>系统将调用 OpenAI text-embedding-3-small 构建向量索引（首次构建需要数分钟），完成后即可使用问答功能</div>
+    </div>
+  </div>
+
+  {% if error %}
+  <div class="alert alert-error">{{ error }}</div>
+  {% endif %}
+  {% if success %}
+  <div class="alert alert-success">{{ success }}</div>
+  {% endif %}
+
+  <div class="card">
+    <form method="POST" action="/setup">
+      <div class="form-group">
+        <label for="api_key">OpenAI API Key</label>
+        <input
+          type="password"
+          id="api_key"
+          name="api_key"
+          placeholder="sk-proj-… 或 sk-…"
+          autocomplete="off"
+          required
+        >
+      </div>      <div class="form-group">
+        <label for="proxy">HTTP 代理（可选）</label>
+        <input
+          type="text"
+          id="proxy"
+          name="proxy"
+          placeholder="http://127.0.0.1:10090"
+          value="{{ current_proxy }}"
+          autocomplete="off"
+        >
+        <span style="font-size:.8rem; color:var(--text-muted);">留空则直连；如需通过代理访问 OpenAI，请填入代理地址。</span>
+      </div>      <button type="submit" class="btn btn-primary btn-full">
+        <span>保存并验证</span>
+      </button>
+    </form>
+
+    {% if has_key %}
+    <hr style="border-color: var(--border); margin: 1.25rem 0;">
+    <div class="flex items-center justify-between">
+      <span class="text-muted" style="font-size:.88rem;">已配置 API Key</span>
+      <div class="flex gap-1">
+        <button class="btn btn-secondary btn-sm" onclick="rebuildIndex(this)">🔄 重建索引</button>
+        <a href="/" class="btn btn-primary btn-sm">进入应用</a>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Index Status Card -->
+  <div class="card mt-2" id="index-status-card">
+    <div class="flex items-center justify-between" style="margin-bottom:.75rem;">
+      <strong>向量索引状态</strong>
+      <span class="index-badge idle" id="setup-index-badge">检查中…</span>
+    </div>
+    <div id="index-progress-wrap" style="display:none;">
+      <div style="font-size:.85rem; color:var(--text-muted); margin-bottom:.4rem;">
+        已处理 <span id="prog-current">0</span> / <span id="prog-total">0</span> 篇文档
+      </div>
+      <div class="progress-bar-wrap">
+        <div class="progress-bar" id="prog-bar" style="width:0%"></div>
+      </div>
+    </div>
+    <div id="index-status-msg" class="mt-1" style="font-size:.85rem; color:var(--text-muted);"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+  const statusMessages = {
+    ready:    '✅ 索引已就绪，可以使用问答功能。',
+    building: '⏳ 正在构建索引，请稍候…',
+    error:    '❌ 索引构建失败，请检查 API Key 或重试。',
+    idle:     '⚠ 索引尚未构建，保存 API Key 后将自动开始。',
+  };
+
+  async function refreshStatus() {
+    try {
+      const r = await fetch('/api/index/status');
+      const d = await r.json();
+      const badge = document.getElementById('setup-index-badge');
+      const msg   = document.getElementById('index-status-msg');
+      const wrap  = document.getElementById('index-progress-wrap');
+      const bar   = document.getElementById('prog-bar');
+      const cur   = document.getElementById('prog-current');
+      const tot   = document.getElementById('prog-total');
+
+      badge.className = 'index-badge ' + (d.status || 'idle');
+      badge.textContent = { ready:'就绪', building:'构建中…', error:'错误', idle:'未构建' }[d.status] || d.status;
+      msg.textContent = statusMessages[d.status] || '';
+
+      if (d.status === 'building' && d.total > 0) {
+        wrap.style.display = 'block';
+        const pct = Math.round(d.progress / d.total * 100);
+        bar.style.width = pct + '%';
+        cur.textContent = d.progress;
+        tot.textContent = d.total;
+      } else {
+        wrap.style.display = 'none';
+      }
+
+      if (d.status === 'building') setTimeout(refreshStatus, 2000);
+    } catch (_) {}
+  }
+
+  refreshStatus();
+
+  async function rebuildIndex(btn) {
+    btn.disabled = true;
+    btn.textContent = '构建中…';
+    try {
+      await fetch('/api/index/rebuild', { method: 'POST' });
+      refreshStatus();
+    } catch (_) {}
+    setTimeout(() => { btn.disabled = false; btn.textContent = '🔄 重建索引'; }, 3000);
+  }
+</script>
+{% endblock %}
